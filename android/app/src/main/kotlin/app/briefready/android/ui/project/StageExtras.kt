@@ -319,7 +319,7 @@ private fun Agent(agent: AgentOverview?, policy: kotlinx.serialization.json.Json
             return
         }
         if (agent.sendMode == "dry_run") {
-            NoteCard("Practice mode: the agent drafts emails but nothing is sent to the client.")
+            NoteCard("Email isn't set up on this server, so the agent can't send. You can copy the review link and send it yourself.")
         }
         agent.pauseMessage?.let { NoteCard(it) }
         val run = agent.run

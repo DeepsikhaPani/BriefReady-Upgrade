@@ -54,8 +54,8 @@ Without the tick, a client's answers are picked up the next time the owner opens
 
 ## Settings
 
-See the "Clarification agent" section of `.env.example`. Sends are dry-run unless
-`AGENT_SEND_MODE=live` and Resend is configured. `AGENT_ENABLED=false` stops all runs.
+See the "Clarification agent" section of `.env.example`. The agent sends real email
+whenever Resend is configured (`RESEND_API_KEY`, `EMAIL_FROM`). `AGENT_ENABLED=false` stops all runs.
 
 ## Tests
 

@@ -15,8 +15,8 @@ import type { AgentDeps, Mailer, OutgoingMail, ShareGateway } from "./ports";
 
 /**
  * Wires the agent to the app: MongoDB for runs and projects, the share store for review
- * links, the analyzer, and Resend for mail. Mail is a dry run unless AGENT_SEND_MODE=live
- * and Resend is configured (RESEND_API_KEY, EMAIL_FROM).
+ * links, the analyzer, and Resend for mail. Mail goes out for real whenever Resend is configured
+ * (RESEND_API_KEY, EMAIL_FROM); without it the agent can't send and says so.
  */
 const projectRepository: ProjectRepository = {
   get: (userId, projectId) => getProject(userId, projectId),
@@ -51,7 +51,7 @@ const shareGateway: ShareGateway = {
 };
 
 export function isLiveSendEnabled(): boolean {
-  return process.env.AGENT_SEND_MODE?.trim().toLowerCase() === "live" && isSystemMailConfigured();
+  return isSystemMailConfigured();
 }
 
 const dryRunMailer: Mailer = {
