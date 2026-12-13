@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/server";
 import { gmailRedirectUri, isGmailSendEnabled } from "@/lib/email/gmail-config";
-import { GMAIL_SESSION_COOKIE, GMAIL_STATE_COOKIE, isValidGmailState, sealGmailSession } from "@/lib/email/gmail-session";
+import {
+  GMAIL_SESSION_COOKIE,
+  GMAIL_STATE_COOKIE,
+  MOBILE_GMAIL_RETURN,
+  isMobileGmailState,
+  isValidGmailState,
+  openMobileGmailState,
+  sealGmailSession,
+} from "@/lib/email/gmail-session";
+import { exchangeGmailCode } from "@/lib/email/gmail-send";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -15,6 +24,9 @@ export async function GET(request: NextRequest) {
   if (!isGmailSendEnabled()) {
     return NextResponse.redirect(`${baseUrl}/workspace?gmail=not_configured`);
   }
+
+  // Started in the Android app: the sealed state names the account, and the app keeps the tokens.
+  if (isMobileGmailState(state)) return mobileCallback(code, state);
 
   // The connection belongs to the account that started it.
   const user = await getSessionUser(request.headers);
@@ -70,5 +82,19 @@ export async function GET(request: NextRequest) {
     return response;
   } catch {
     return NextResponse.redirect(`${baseUrl}/workspace?gmail=error`);
+  }
+}
+
+async function mobileCallback(code: string | null, state: string | null) {
+  const back = (params: Record<string, string>) =>
+    NextResponse.redirect(`${MOBILE_GMAIL_RETURN}?${new URLSearchParams(params).toString()}`);
+  const userId = openMobileGmailState(state);
+  if (!code || !userId) return back({ status: "error_state" });
+  try {
+    const session = await exchangeGmailCode(code, gmailRedirectUri(), userId);
+    if (!session) return back({ status: "token_exchange_failed" });
+    return back({ status: "connected", session: sealGmailSession(session) });
+  } catch {
+    return back({ status: "error" });
   }
 }

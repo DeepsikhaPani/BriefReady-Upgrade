@@ -49,3 +49,32 @@ export function isValidGmailState(cookie: string | undefined, returned: string |
   if (dot <= 0) return false;
   return cookie.slice(0, dot) === returned && cookie.slice(dot + 1) === userId;
 }
+
+/** OAuth state for a connect started in the Android app: sealed user id and expiry, so no cookie is needed. */
+const MOBILE_STATE_PREFIX = "m.";
+const MOBILE_STATE_TTL_MS = 10 * 60 * 1000;
+
+export function mobileGmailState(userId: string, now = Date.now()): string {
+  return MOBILE_STATE_PREFIX + encryptSecret(JSON.stringify({ userId, exp: now + MOBILE_STATE_TTL_MS }));
+}
+
+export function isMobileGmailState(state: string | null): boolean {
+  return Boolean(state?.startsWith(MOBILE_STATE_PREFIX));
+}
+
+/** The user who started a mobile connect, or null when the state is forged or older than ten minutes. */
+export function openMobileGmailState(state: string | null, now = Date.now()): string | null {
+  if (!isMobileGmailState(state)) return null;
+  const plain = decryptSecret(state!.slice(MOBILE_STATE_PREFIX.length));
+  if (!plain) return null;
+  try {
+    const parsed = JSON.parse(plain) as { userId?: unknown; exp?: unknown };
+    if (typeof parsed.userId !== "string" || typeof parsed.exp !== "number" || parsed.exp < now) return null;
+    return parsed.userId;
+  } catch {
+    return null;
+  }
+}
+
+/** Where the browser goes back to the Android app after a mobile connect. */
+export const MOBILE_GMAIL_RETURN = "briefready://gmail";
