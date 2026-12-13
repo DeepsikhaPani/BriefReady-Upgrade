@@ -18,12 +18,18 @@ import app.briefready.core.ClientDecisionKind
 import app.briefready.core.ProjectView
 import app.briefready.core.RequirementStatus
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.dp
 
 /** Missing first, then unclear, then confirmed: the order the user has to deal with them. */
 private val ORDER = listOf(RequirementStatus.MISSING, RequirementStatus.UNCLEAR, RequirementStatus.CONFIRMED)
 
-internal fun LazyListScope.requirements(project: ProjectView, busy: String?, onHandled: (String) -> Unit) {
+internal fun LazyListScope.requirements(
+    project: ProjectView,
+    busy: String?,
+    onHandled: (String) -> Unit,
+    onOpen: ((app.briefready.core.Requirement) -> Unit)? = null,
+) {
     if (project.requirements.isEmpty()) {
         item { Text("No requirements were found in this message.", style = MaterialTheme.typography.bodyMedium) }
         return
@@ -41,7 +47,10 @@ internal fun LazyListScope.requirements(project: ProjectView, busy: String?, onH
             )
         }
         items(group, key = { "req-" + it.id }) { req ->
-            CardBlock {
+            CardBlock(
+                edge = LocalBriefColors.current.of(req.status).ink,
+                modifier = if (onOpen != null && !project.isPreview) Modifier.clickable { onOpen(req) } else Modifier,
+            ) {
                 Text(req.title, style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     RequirementStatusPill(req.status)

@@ -1,6 +1,40 @@
 package app.briefready.android.ui.project
 
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import app.briefready.android.ui.components.MarkRow
+import app.briefready.android.ui.components.MarkedMessage
+import app.briefready.android.ui.components.RowDivider
+import app.briefready.android.ui.components.ScopeBar
+import app.briefready.android.ui.components.ScopeLegend
+import app.briefready.android.ui.components.Sheet
+import app.briefready.android.ui.components.Stage
+import app.briefready.android.ui.components.StageRail
+import app.briefready.core.ProjectStatus
+import app.briefready.core.Requirement
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,7 +93,8 @@ import app.briefready.android.ui.theme.LocalBriefColors
 import app.briefready.android.ui.theme.StatusColors
 import app.briefready.core.ProjectView
 
-private enum class ProjectTab(val label: String) { OVERVIEW("Overview"), REQUIREMENTS("Scope"), QUESTIONS("Questions"), CLIENT("Client") }
+/** The same five stages as the web workspace, in the same order. */
+internal enum class ProjectStage(val label: String) { REQUEST("Request"), REVIEW("Review"), QUESTIONS("Questions"), BRIEF("Brief"), SHARE("Share") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,26 +105,68 @@ fun ProjectScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val pager = rememberPagerState(initialPage = 1) { ProjectStage.entries.size }
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Requirement?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var assistant by remember { mutableStateOf(false) }
+    var deciding by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
         vm.messageShown()
         snackbar.showSnackbar(message)
     }
+    LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
+    // The assistant can ask to open a stage; close it so the stage is visible.
+    LaunchedEffect(state.openStage) {
+        val stage = state.openStage ?: return@LaunchedEffect
+        vm.stageOpened()
+        assistant = false
+        pager.animateScrollToPage(stage)
+    }
+    // The brief and share stages need the documents and the agent; fetch them the first time either opens.
+    LaunchedEffect(pager.currentPage, state.documents) {
+        val stage = ProjectStage.entries[pager.currentPage]
+        if (stage == ProjectStage.BRIEF || stage == ProjectStage.SHARE) vm.loadDocuments()
+        if (stage == ProjectStage.SHARE && state.agent == null) vm.loadAgent()
+    }
 
     val project = state.project
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(project?.name ?: "Project", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {},
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
+                    if (project != null) IconButton(onClick = vm::reload) { Icon(Icons.Filled.Refresh, contentDescription = "Reload") }
                     if (project != null && !project.isPreview) {
-                        IconButton(onClick = { vm.load() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh") }
+                        TextButton(onClick = { assistant = true }) { Text("Assistant") }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Email the client") }, onClick = { menu = false; vm.openEmail() })
+                                DropdownMenuItem(text = { Text("Record a decision") }, onClick = { menu = false; deciding = true })
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                                DropdownMenuItem(text = { Text("Delete project") }, onClick = { menu = false; deleting = true })
+                            }
+                        }
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
+        },
+        floatingActionButton = {
+            if (project != null && !project.isPreview && pager.currentPage == ProjectStage.REVIEW.ordinal) {
+                ExtendedFloatingActionButton(
+                    onClick = { adding = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Add requirement") },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -100,47 +177,48 @@ fun ProjectScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
                 }
                 project == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 else -> {
-                    PrimaryTabRow(selectedTabIndex = tab) {
-                        ProjectTab.entries.forEachIndexed { index, t ->
-                            val count = when (t) {
-                                ProjectTab.QUESTIONS -> project.questions.count { it.isOpen || it.clientAnswer != null }
-                                ProjectTab.CLIENT -> project.review.needsAttention
-                                else -> 0
-                            }
-                            Tab(
-                                selected = tab == index,
-                                onClick = { tab = index },
-                                text = {
-                                    if (count > 0) {
-                                        BadgedBox(badge = { Badge { Text("$count") } }) { Text(t.label, Modifier.padding(end = 6.dp)) }
-                                    } else {
-                                        Text(t.label)
-                                    }
-                                },
-                            )
-                        }
-                    }
+                    ProjectHeader(project)
+                    StageRail(
+                        stages = stagesFor(project),
+                        selected = pager.currentPage,
+                        onSelect = { scope.launch { pager.animateScrollToPage(it) } },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(top = 8.dp))
                     PullToRefreshBox(
                         isRefreshing = state.loading,
-                        onRefresh = { vm.load() },
+                        onRefresh = vm::reload,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            if (project.isPreview) {
-                                item {
-                                    NoteCard("This is a preview and isn't saved. Sign in, then analyze again to keep it, answer questions and send it to the client.")
-                                    TextButton(onClick = onSignIn) { Text("Sign in") }
+                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                            LazyColumn(
+                                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 112.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                if (state.showTour && !project.isPreview && page == pager.currentPage) {
+                                    item(key = "tour") {
+                                        TourCard(step = page, onDone = vm::tourDone, onStep = { scope.launch { pager.animateScrollToPage(it) } })
+                                    }
                                 }
-                            }
-                            when (ProjectTab.entries[tab]) {
-                                ProjectTab.OVERVIEW -> overview(project)
-                                ProjectTab.REQUIREMENTS -> requirements(project, state.busy, vm::markHandled)
-                                ProjectTab.QUESTIONS -> questions(project, state.busy, vm::answer, vm::pick)
-                                ProjectTab.CLIENT -> client(project, state, vm)
+                                if (project.isPreview) {
+                                    item {
+                                        NoteCard("This is a preview and isn't saved. Sign in, then analyze again to keep it, answer questions and send it to the client.")
+                                        TextButton(onClick = onSignIn) { Text("Sign in") }
+                                    }
+                                }
+                                when (ProjectStage.entries[page]) {
+                                    ProjectStage.REQUEST -> request(project)
+                                    ProjectStage.REVIEW -> {
+                                        overview(project)
+                                        requirements(project, state.busy, vm::markHandled, onOpen = { editing = it })
+                                    }
+                                    ProjectStage.QUESTIONS -> questions(project, state.busy, vm::answer, vm::pick)
+                                    ProjectStage.BRIEF -> brief(project, state, vm)
+                                    ProjectStage.SHARE -> {
+                                        client(project, state, vm)
+                                        share(project, state, vm)
+                                    }
+                                }
                             }
                         }
                     }
@@ -148,23 +226,108 @@ fun ProjectScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
             }
         }
     }
+
+    if (assistant && project != null) AssistantSheet(state, vm, onDismiss = { assistant = false })
+    if (state.emailOpen) EmailComposer(state.email, state.busy, state.gmail, vm, onDismiss = vm::closeEmail)
+    val gmailContext = LocalContext.current
+    LaunchedEffect(state.gmailConnectUrl) {
+        val url = state.gmailConnectUrl ?: return@LaunchedEffect
+        vm.gmailConnectOpened()
+        runCatching { gmailContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+    if (deciding) {
+        TextDialog(
+            title = "Record a decision",
+            initial = "",
+            confirm = "Add to brief",
+            onDismiss = { deciding = false },
+            onConfirm = { deciding = false; if (it.isNotBlank()) vm.recordDecision(it) },
+        )
+    }
+    if (renaming && project != null) {
+        TextDialog(
+            title = "Rename project",
+            initial = project.name,
+            confirm = "Rename",
+            onDismiss = { renaming = false },
+            onConfirm = { renaming = false; vm.rename(it) },
+        )
+    }
+    if (deleting && project != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete ${project.name}?") },
+            text = { Text("The project, its answers and its review link are removed from your account, on the web too. This can't be undone.") },
+            confirmButton = { TextButton(onClick = { deleting = false; vm.delete() }) { Text("Delete project", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep it") } },
+        )
+    }
+    editing?.let { req ->
+        RequirementSheet(
+            requirement = req,
+            onDismiss = { editing = null },
+            onStatus = { vm.setStatus(req.id, it); editing = null },
+            onSave = { t, d -> vm.editRequirement(req.id, t, d); editing = null },
+            onDelete = { vm.deleteRequirement(req.id); editing = null },
+        )
+    }
+    if (adding) {
+        RequirementSheet(
+            requirement = null,
+            onDismiss = { adding = false },
+            onStatus = {},
+            onSave = { t, d -> vm.addRequirement(t, d); adding = false },
+            onDelete = {},
+        )
+    }
 }
 
-private fun LazyListScope.overview(project: ProjectView) {
-    item {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun stagesFor(project: ProjectView): List<Stage> {
+    val open = project.questions.count { it.isOpen }
+    return listOf(
+        Stage(ProjectStage.REQUEST.label, done = project.requestText.isNotBlank()),
+        Stage(ProjectStage.REVIEW.label, badge = project.counts.missing, done = project.counts.requirements > 0 && project.counts.missing == 0),
+        Stage(ProjectStage.QUESTIONS.label, badge = open, done = project.questions.isNotEmpty() && open == 0),
+        Stage(ProjectStage.BRIEF.label, done = project.status == ProjectStatus.APPROVED),
+        Stage(ProjectStage.SHARE.label, badge = project.review.needsAttention, done = project.review.hasLink),
+    )
+}
+
+@Composable
+private fun ProjectHeader(project: ProjectView) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(project.name, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ProjectStatusPill(project.status)
-            if (project.summary.isNotBlank()) Text(project.summary, style = MaterialTheme.typography.bodyLarge)
+            if (project.counts.requirements > 0) ScopeBar(project.counts, Modifier.weight(1f), height = 5)
+        }
+    }
+}
+
+/** Stage 1: the client's own words, with what BriefReady found marked on them. */
+private fun LazyListScope.request(project: ProjectView) {
+    if (project.requestText.isBlank()) {
+        item { Text("There's no client message on this project.", style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    item {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("What the client wrote", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Marked green where it's clear, yellow where it needs a question.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     item {
-        val colors = LocalBriefColors.current
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            CountTile("Confirmed", project.counts.confirmed, colors.confirmed, Modifier.weight(1f))
-            CountTile("Unclear", project.counts.unclear, colors.unclear, Modifier.weight(1f))
-            CountTile("Missing", project.counts.missing, colors.missing, Modifier.weight(1f))
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+            Spacer(Modifier.width(14.dp))
+            MarkedMessage(project.requestText, project.requirements, Modifier.fillMaxWidth())
         }
     }
+    item { ScopeLegend(project.counts, Modifier.padding(top = 4.dp)) }
     if (project.analysisMode == "fallback") {
         item {
             NoteCard(
@@ -173,32 +336,28 @@ private fun LazyListScope.overview(project: ProjectView) {
             )
         }
     }
-    if (project.nextActions.isNotEmpty()) {
-        item { SectionTitle("Next steps") }
-        items(project.nextActions, key = { "action-" + it.id }) { action ->
-            CardBlock {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(action.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    PriorityPill(action.priority)
-                }
-                if (action.detail.isNotBlank()) Text(action.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-    if (project.requestText.isNotBlank()) {
-        item { SectionTitle("Client's message") }
-        item {
-            CardBlock { Text(project.requestText, style = MaterialTheme.typography.bodyMedium) }
-        }
-    }
 }
 
-@Composable
-private fun CountTile(label: String, count: Int, colors: StatusColors, modifier: Modifier) {
-    Surface(color = colors.wash, shape = RoundedCornerShape(12.dp), modifier = modifier) {
-        Column(Modifier.padding(12.dp)) {
-            Text("$count", style = MaterialTheme.typography.headlineSmall, color = colors.ink, fontWeight = FontWeight.SemiBold)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.ink)
+/** Stage 2 opens with the summary and what to do next, then the scope itself. */
+private fun LazyListScope.overview(project: ProjectView) {
+    if (project.summary.isNotBlank()) {
+        item { Text(project.summary, style = MaterialTheme.typography.bodyLarge) }
+    }
+    if (project.nextActions.isNotEmpty()) {
+        item { SectionTitle("Next steps") }
+        item {
+            Sheet {
+                project.nextActions.forEachIndexed { i, action ->
+                    if (i > 0) RowDivider()
+                    MarkRow(edge = MaterialTheme.colorScheme.primary) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(action.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            PriorityPill(action.priority)
+                        }
+                        if (action.detail.isNotBlank()) Text(action.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }
@@ -210,13 +369,17 @@ internal fun SectionTitle(text: String) {
 
 /** The bordered white block every item on the project screens sits in. */
 @Composable
-internal fun CardBlock(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun CardBlock(modifier: Modifier = Modifier, edge: Color? = null, content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        Row(modifier.height(IntrinsicSize.Min)) {
+            // A status edge, so a scrolled list still reads as green / yellow / red at a glance.
+            if (edge != null) Box(Modifier.width(3.dp).fillMaxHeight().background(edge))
+            Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        }
     }
 }

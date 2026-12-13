@@ -26,6 +26,27 @@ class AppContainer(private val context: Context) {
     private val tokens = SecureTokenStore(context)
     @Volatile private var token: String? = tokens.read()
 
+    /** The sealed Gmail connection the server handed back; only the server can open it. */
+    private val gmailStore = SecureTokenStore(context, entry = "gmail")
+    private val _gmail = MutableStateFlow(gmailStore.read())
+    val gmail: StateFlow<String?> = _gmail.asStateFlow()
+
+    /** Bumped when Gmail connects or fails to, so open screens refresh. Status is the server's word. */
+    private val _gmailEvent = MutableStateFlow<String?>(null)
+    val gmailEvent: StateFlow<String?> = _gmailEvent.asStateFlow()
+
+    fun keepGmail(session: String?) {
+        if (session.isNullOrBlank()) gmailStore.clear() else gmailStore.write(session)
+        _gmail.value = session?.takeIf { it.isNotBlank() }
+    }
+
+    fun gmailReturned(status: String, session: String?) {
+        if (status == "connected" && !session.isNullOrBlank()) keepGmail(session)
+        _gmailEvent.value = status
+    }
+
+    fun gmailEventSeen() { _gmailEvent.value = null }
+
     val api = BriefReadyApi(baseUrl = { settings.server }, token = { token })
 
     private val _session = MutableStateFlow(
@@ -49,8 +70,34 @@ class AppContainer(private val context: Context) {
     fun requestOpenProject(id: String) { _openProject.value = id }
     fun openedProject() { _openProject.value = null }
 
-    suspend fun signIn(email: String, password: String) {
-        val signed = api.signIn(email, password)
+    suspend fun signIn(email: String, password: String) = keep(api.signIn(email, password))
+
+    suspend fun signInWithGoogle(idToken: String) = keep(api.signInWithGoogle(idToken))
+    suspend fun codeSignInAvailable(): Boolean = api.codeSignInAvailable()
+    suspend fun sendSignInCode(email: String) = api.sendSignInCode(email)
+    suspend fun signInWithCode(email: String, code: String) = keep(api.signInWithCode(email, code))
+
+    /** True when the account was made and signed in; false when the server wants the email confirmed first. */
+    suspend fun signUp(name: String, email: String, password: String): Boolean {
+        val signed = api.signUp(name, email, password) ?: return false
+        keep(signed)
+        return true
+    }
+
+    suspend fun changePassword(current: String, new: String) {
+        // Other sessions are revoked, and the server may hand this device a fresh token.
+        api.changePassword(current, new)?.let { fresh ->
+            tokens.write(fresh)
+            token = fresh
+        }
+    }
+
+    suspend fun deleteAccount(password: String?) {
+        api.deleteAccount(password)
+        forgetSession()
+    }
+
+    private fun keep(signed: app.briefready.core.SignedIn) {
         tokens.write(signed.token)
         token = signed.token
         settings.user = signed.user
@@ -66,6 +113,7 @@ class AppContainer(private val context: Context) {
     /** Drops the token locally, for sign-out or when the server says the session ended. */
     fun forgetSession() {
         tokens.clear()
+        keepGmail(null)
         token = null
         settings.user = null
         preview = null

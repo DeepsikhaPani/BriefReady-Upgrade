@@ -1,7 +1,16 @@
 package app.briefready.android.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -82,9 +91,50 @@ private val DarkBrief = BriefColors(
 
 val LocalBriefColors = staticCompositionLocalOf { LightBrief }
 
+/*
+ * Type: the web pairs Newsreader (the client's words, headings) with Instrument Sans (the interface).
+ * Until those files are bundled, the phone's own serif and sans take the same two roles.
+ */
+val Serif: FontFamily = FontFamily.Serif
+val Sans: FontFamily = FontFamily.SansSerif
+
+private fun serif(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Double = -0.01) =
+    TextStyle(fontFamily = Serif, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.em)
+
+private fun sans(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Double = 0.0) =
+    TextStyle(fontFamily = Sans, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.em)
+
+private val BriefTypography = Typography(
+    displaySmall = serif(34, 40, FontWeight.Medium, -0.02),
+    headlineLarge = serif(30, 36, FontWeight.Medium, -0.02),
+    headlineMedium = serif(26, 32, FontWeight.Medium, -0.015),
+    headlineSmall = serif(22, 28, FontWeight.Medium),
+    titleLarge = serif(20, 26, FontWeight.Medium),
+    titleMedium = sans(16, 22, FontWeight.SemiBold),
+    titleSmall = sans(14, 20, FontWeight.SemiBold),
+    bodyLarge = sans(16, 24),
+    bodyMedium = sans(14, 21),
+    bodySmall = sans(12, 17),
+    labelLarge = sans(14, 20, FontWeight.Medium),
+    labelMedium = sans(12, 16, FontWeight.Medium),
+    labelSmall = sans(11, 15, FontWeight.Medium, 0.01),
+)
+
+/** The client's own words: serif, a little roomier than the interface text. */
+val QuoteStyle = serif(17, 27, tracking = 0.0)
+
+// Small controls are tight, containers softer, sheets softest: the radius says what kind of thing it is.
+private val BriefShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp),
+)
+
 @Composable
 fun BriefReadyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalBriefColors provides if (dark) DarkBrief else LightBrief) {
-        MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = BriefTypography, shapes = BriefShapes, content = content)
     }
 }

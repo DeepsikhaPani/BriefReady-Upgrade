@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -19,6 +21,16 @@ android {
         // Override per build: ./gradlew assembleDebug -PbriefreadyServer=http://10.0.2.2:3000
         val server = (project.findProperty("briefreadyServer") as String?) ?: "https://brief-ready-sooty.vercel.app"
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$server\"")
+
+        // Google sign-in: the server's *web* OAuth client ID (the same GOOGLE_CLIENT_ID the server
+        // uses), so the ID token Google gives the app is one the server accepts. Set it with
+        // -PbriefreadyGoogleClientId=... or googleClientId=... in local.properties. Empty hides the button.
+        val localProps = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+        }
+        val googleClientId = (project.findProperty("briefreadyGoogleClientId") as String?)
+            ?: localProps.getProperty("googleClientId") ?: ""
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleClientId\"")
     }
 
     buildTypes {
@@ -63,6 +75,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

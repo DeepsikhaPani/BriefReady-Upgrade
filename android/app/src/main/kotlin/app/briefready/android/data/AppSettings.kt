@@ -44,6 +44,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_ASKED_NOTIFY, false)
         set(value) = prefs.edit().putBoolean(KEY_ASKED_NOTIFY, value).apply()
 
+    /** The five-stage walkthrough on the project screen, shown until dismissed. */
+    var tourSeen: Boolean
+        get() = prefs.getBoolean("tour_seen", false)
+        set(value) = prefs.edit().putBoolean("tour_seen", value).apply()
+
     private companion object {
         const val KEY_SERVER = "server"
         const val KEY_USER_ID = "user_id"

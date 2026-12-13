@@ -27,6 +27,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import app.briefready.android.ui.components.MarkRow
+import app.briefready.android.ui.components.RowDivider
+import app.briefready.android.ui.components.ScopeBar
+import app.briefready.android.ui.components.SectionHeader
+import app.briefready.android.ui.components.Sheet
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,7 +77,8 @@ fun HomeScreen(onNewRequest: () -> Unit, onOpen: (String) -> Unit, onSignIn: () 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("BriefReady", fontWeight = FontWeight.SemiBold) },
+                title = { Text("BriefReady", style = MaterialTheme.typography.headlineSmall) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
@@ -98,13 +107,37 @@ fun HomeScreen(onNewRequest: () -> Unit, onOpen: (String) -> Unit, onSignIn: () 
                         title = "No projects yet",
                         body = "Paste a client's message, or share one from your mail or chat app with \"Analyze in BriefReady\".",
                     )
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        state.error?.let { e -> item { ErrorCard(friendlyMessage(e), actionLabel = "Try again", onAction = vm::refresh) } }
-                        items(state.projects, key = { it.id }) { ProjectRow(it, onClick = { onOpen(it.id) }) }
+                    else -> {
+                        val needsYou = state.projects.filter { it.review.needsAttention > 0 || it.counts.openQuestions > 0 }
+                            .sortedByDescending { it.review.needsAttention }
+                            .take(3)
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 112.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            state.error?.let { e -> item { ErrorCard(friendlyMessage(e), actionLabel = "Try again", onAction = vm::refresh) } }
+                            if (needsYou.isNotEmpty()) {
+                                item { SectionHeader("Needs you", detail = "Client replies and questions still open") }
+                                item {
+                                    Spacer(Modifier.height(10.dp))
+                                    Sheet {
+                                        needsYou.forEachIndexed { i, p ->
+                                            if (i > 0) RowDivider()
+                                            NeedsYouRow(p) { onOpen(p.id) }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(24.dp))
+                                }
+                            }
+                            item {
+                                SectionHeader("Projects", detail = ClientActivity.plural(state.projects.size, "project"))
+                                Spacer(Modifier.height(4.dp))
+                            }
+                            items(state.projects, key = { it.id }) {
+                                ProjectRow(it, onClick = { onOpen(it.id) })
+                                RowDivider()
+                            }
+                        }
                     }
                 }
             }
@@ -118,7 +151,7 @@ private fun SignedOutHome(modifier: Modifier, onNewRequest: () -> Unit, onSignIn
         modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        Text("Turn a client's message into a clear brief", style = MaterialTheme.typography.headlineSmall)
+        Text("Turn a client's message into a clear brief", style = MaterialTheme.typography.headlineLarge)
         Text(
             "Paste or share a client request to see what's confirmed, what's unclear and what to ask. " +
                 "Sign in with your BriefReady account to save projects, send review links and get told when the client replies.",
@@ -131,41 +164,48 @@ private fun SignedOutHome(modifier: Modifier, onNewRequest: () -> Unit, onSignIn
 }
 
 @Composable
-private fun ProjectRow(project: ProjectSummary, onClick: () -> Unit) {
+private fun NeedsYouRow(project: ProjectSummary, onClick: () -> Unit) {
     val colors = LocalBriefColors.current
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = CardDefaults.outlinedCardBorder(),
-        modifier = Modifier.fillMaxWidth(),
+    val fromClient = project.review.needsAttention > 0
+    MarkRow(edge = if (fromClient) colors.unclear.fill else MaterialTheme.colorScheme.primary, onClick = onClick) {
+        Text(project.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            if (fromClient) "The client sent ${ClientActivity.plural(project.review.needsAttention, "reply", "replies")} to review"
+            else "${ClientActivity.plural(project.counts.openQuestions, "question")} to answer before the brief is ready",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ProjectRow(project: ProjectSummary, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    project.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                ProjectStatusPill(project.status)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (project.review.needsAttention > 0) {
-                    Pill("${project.review.needsAttention} from client", colors.unclear.fill, colors.unclear.ink)
-                }
-                if (project.counts.openQuestions > 0) {
-                    Text(
-                        "${ClientActivity.plural(project.counts.openQuestions, "open question")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Text(When.relative(project.updatedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                project.name,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            ProjectStatusPill(project.status)
+        }
+        if (project.counts.requirements > 0) ScopeBar(project.counts, height = 5)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (project.counts.requirements > 0) {
+                    "${project.counts.confirmed} of ${ClientActivity.plural(project.counts.requirements, "requirement")} confirmed"
+                } else "Not analyzed yet",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(When.relative(project.updatedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

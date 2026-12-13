@@ -14,11 +14,11 @@ import javax.crypto.spec.GCMParameterSpec
  * Keeps the sign-in token encrypted with a key that never leaves the Android Keystore.
  * The encrypted value sits in session.xml, which is excluded from backups.
  */
-class SecureTokenStore(context: Context) {
+class SecureTokenStore(context: Context, private val entry: String = "token") {
     private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
 
     fun read(): String? {
-        val stored = prefs.getString(KEY_TOKEN, null) ?: return null
+        val stored = prefs.getString(entry, null) ?: return null
         return try {
             val bytes = Base64.decode(stored, Base64.NO_WRAP)
             val iv = bytes.copyOfRange(0, IV_BYTES)
@@ -36,11 +36,11 @@ class SecureTokenStore(context: Context) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString(KEY_TOKEN, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(entry, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_TOKEN).apply()
+        prefs.edit().remove(entry).apply()
     }
 
     private fun key(): SecretKey {
@@ -62,6 +62,5 @@ class SecureTokenStore(context: Context) {
         const val ALIAS = "briefready_session"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
-        const val KEY_TOKEN = "token"
     }
 }

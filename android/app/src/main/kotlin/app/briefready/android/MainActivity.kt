@@ -40,6 +40,11 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         intent.getStringExtra(ReplyCheckWorker.EXTRA_PROJECT_ID)?.let { container.requestOpenProject(it) }
+        // Back from Google's Gmail consent page, through the server.
+        intent.data?.takeIf { it.scheme == "briefready" && it.host == "gmail" }?.let { uri ->
+            container.gmailReturned(uri.getQueryParameter("status") ?: "error", uri.getQueryParameter("session"))
+            return
+        }
         if (intent.action != Intent.ACTION_SEND) return
 
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
