@@ -30,12 +30,14 @@ export function AgentPanel({
   onBeforeStart?: () => Promise<void> | void;
 }) {
   const { snapshot, events, busy, error, lastDecision } = agent;
-  const [level, setLevel] = useState<AutonomyLevel>("L1");
+  // The level picked before a run starts; until then, the project's saved level.
+  const [picked, setLevel] = useState<AutonomyLevel | null>(null);
   if (!snapshot) return null;
 
   const run = snapshot.run;
   const open = Boolean(run?.open);
-  const currentLevel = open && run ? run.level : snapshot.policy.level ?? level;
+  const level = picked ?? snapshot.policy.level ?? "L1";
+  const currentLevel = open && run ? run.level : level;
 
   const start = async () => {
     await onBeforeStart?.();

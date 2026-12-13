@@ -323,14 +323,17 @@ private fun Agent(agent: AgentOverview?, policy: kotlinx.serialization.json.Json
         }
         agent.pauseMessage?.let { NoteCard(it) }
         val run = agent.run
-        val level = run?.level ?: "L1"
+        val open = run?.open == true
+        // Before a run starts, the choice is kept here and used when it starts.
+        var picked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(run?.level ?: "L1") }
+        val level = if (open) run!!.level else picked
         Text("How much it does on its own", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LEVELS.forEach { (id, label) ->
                 FilterChip(
                     selected = level == id,
-                    onClick = { if (run?.open == true) vm.commandAgent("set_level", id) },
-                    enabled = run?.open == true && busy == null,
+                    onClick = { if (open) vm.commandAgent("set_level", id) else picked = id },
+                    enabled = busy == null,
                     label = { Text(label) },
                 )
             }
