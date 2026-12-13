@@ -9,6 +9,7 @@ import { deliverAccountLink, isEmailVerificationRequired } from "@/lib/email/sys
 import { CLIENT_IP_HEADER } from "@/lib/security/split-deploy";
 import { AUTH_BASE_PATH } from "./constants";
 import { dropUnconfirmedPassword } from "./link-guard";
+import { supabaseOtp } from "./supabase-otp";
 
 const DAY = 60 * 60 * 24;
 
@@ -114,7 +115,7 @@ function createAuth() {
     // bearer: the Android app has no cookie jar, so it sends the signed session token as
     // "Authorization: Bearer …" (handed back in the set-auth-token header at sign-in).
     // requireSignature refuses a bare, unsigned token.
-    plugins: [nextCookies(), bearer({ requireSignature: true })],
+    plugins: [nextCookies(), bearer({ requireSignature: true }), supabaseOtp()],
   });
 }
 
