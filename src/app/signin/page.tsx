@@ -10,14 +10,18 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-export default async function SignInPage() {
-  // Read the Supabase settings per request, so turning them on needs no rebuild.
-  await connection();
+export default function SignInPage() {
   return (
     <AccountShell>
       <Suspense>
-        <AuthForm mode="signin" codeSignIn={isSupabaseOtpEnabled()} />
+        <Form />
       </Suspense>
     </AccountShell>
   );
+}
+
+/** Reads the Supabase settings per request, so turning them on needs no rebuild. */
+async function Form() {
+  await connection();
+  return <AuthForm mode="signin" codeSignIn={isSupabaseOtpEnabled()} />;
 }
