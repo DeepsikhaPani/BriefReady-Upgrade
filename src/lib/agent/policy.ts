@@ -18,7 +18,8 @@ import { verifyEvidenceRef } from "@/lib/analysis/sources";
  *  - L2 (routine steps): reminder emails go out on their own.
  *  - L3 (full loop): question emails after the first also go out on their own.
  * Some lines hold at every level: the first email of a run, the sign-off request and changes
- * to the brief always wait for the owner. Automatic sends still pass every send rule
+ * to the brief wait for the owner, unless the owner turned on full autonomy, which lets every
+ * step go ahead at any level except L0. Automatic sends still pass every send rule
  * (recipient list, daily limit, working hours); if one fails, the approval waits instead.
  */
 export const DEFAULT_POLICY: AgentPolicyRules = {
@@ -34,6 +35,7 @@ export const DEFAULT_POLICY: AgentPolicyRules = {
   maxQuestionsPerEmail: 8,
   maxRounds: 4,
   remindClient: true,
+  fullAutonomy: false,
 };
 
 export type Decision = "suggest" | "approval" | "auto" | "refuse";
@@ -43,6 +45,8 @@ export interface DecideContext {
   purpose?: SendEmailDraft["purpose"];
   /** True when the run hasn't emailed the client yet. */
   firstContact?: boolean;
+  /** The owner's full-autonomy override. Counts at every level except L0 (observe only). */
+  fullAutonomy?: boolean;
 }
 
 export function isLevelEnabled(level: AutonomyLevel): boolean {
@@ -53,6 +57,9 @@ export function isLevelEnabled(level: AutonomyLevel): boolean {
 export function decide(kind: ApprovalKind, level: AutonomyLevel, ctx: DecideContext = {}): Decision {
   if (!isLevelEnabled(level)) return "refuse";
   if (level === "L0") return "suggest";
+  // Full autonomy (the owner's manual override): every step goes ahead on its own at any level
+  // above observe. Send rules are still checked at send time.
+  if (ctx.fullAutonomy) return "auto";
   // Brief changes, sign-off requests and the first email always wait for the owner.
   if (kind !== "send_email" || level === "L1" || ctx.firstContact || ctx.purpose === "signoff") return "approval";
   if (ctx.purpose === "nudge") return "auto"; // L2 and L3
@@ -78,6 +85,7 @@ export function resolvePolicy(stored: AgentPolicy | null | undefined): AgentPoli
     maxQuestionsPerEmail: stored.maxQuestionsPerEmail ?? d.maxQuestionsPerEmail,
     maxRounds: stored.maxRounds ?? d.maxRounds,
     remindClient: stored.remindClient ?? d.remindClient,
+    fullAutonomy: stored.fullAutonomy ?? d.fullAutonomy,
   };
 }
 

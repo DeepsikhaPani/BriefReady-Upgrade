@@ -259,6 +259,12 @@ export const AgentPolicySchema = z.object({
   maxRounds: z.number().int().min(1).max(10).default(4),
   /** Draft a reminder when the client goes quiet for `nudgeAfterDays`. */
   remindClient: z.boolean().default(true),
+  /**
+   * Full autonomy (manual override): at any level except L0 the agent sends every email,
+   * including the first and the sign-off request, and applies brief updates on its own, so a
+   * run can finish with no one approving. Every send rule still applies; a blocked send waits for the owner.
+   */
+  fullAutonomy: z.boolean().default(false),
 });
 export type AgentPolicyRules = z.infer<typeof AgentPolicySchema>;
 

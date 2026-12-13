@@ -211,6 +211,34 @@ describe("agent end to end: Northwind sample", () => {
     expect(events.some((e) => e.type === "approval_decided" && e.actor === "agent")).toBe(true);
   });
 
+  it("with full autonomy, runs to signed-off outputs with no one approving", async () => {
+    const { deps, store, projects, share, mailer, advance, now } = setup();
+    await store.putPolicy({ ...DEFAULT_POLICY, level: "L1", fullAutonomy: true, allowedRecipients: ["dana@northwind.example"], userId: USER, projectId: PROJECT_ID, updatedAt: "" });
+    const run = await startRun(deps, { userId: USER, owner: { name: "Altraz", email: "owner@example.com" }, projectId: PROJECT_ID });
+
+    let r = run;
+    for (let i = 0; i < 60 && r.state !== "done"; i++) {
+      await tick(deps, { workerId: "test" });
+      r = await currentRun(store, run.id);
+      const { project } = (await projects.get(USER, PROJECT_ID))!;
+      if (r.state === "waiting_on_client" && project.shareToken) await clientAnswersAll(share, project.shareToken, now());
+      if (r.state === "ready_for_signoff" && project.shareToken) await clientApproves(share, project.shareToken, now());
+      advance(10);
+    }
+
+    expect(r.state).toBe("done");
+    expect(r.status).toBe("completed");
+    expect(mailer.outbox.length).toBeGreaterThanOrEqual(2);
+    for (const mail of mailer.outbox) expect(mail.to).toBe("dana@northwind.example");
+    const events = await store.listEvents(USER, { runId: run.id, limit: 500 });
+    const decided = events.filter((e) => e.type === "approval_decided");
+    expect(decided.length).toBeGreaterThan(0);
+    // Every approval was taken by the agent itself; the owner never had to step in.
+    expect(decided.every((e) => e.actor === "agent")).toBe(true);
+    expect(events.some((e) => e.type === "updates_applied")).toBe(true);
+    expect(await store.listApprovals(USER, { status: "pending" })).toHaveLength(0);
+  });
+
   it("leaves an automatic send for the owner when a send rule blocks it", async () => {
     const { deps, store, mailer, advance } = setup();
     const policy = { ...DEFAULT_POLICY, level: "L3" as const, allowedRecipients: ["dana@northwind.example"], nudgeAfterDays: 1, userId: USER, projectId: PROJECT_ID, updatedAt: "" };

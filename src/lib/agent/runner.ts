@@ -520,7 +520,7 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
       return { signal: "nothing_to_ask", events: [{ type: "triage", actor: "agent", summary: "No open questions to send." }] };
     }
     const count = draft.questionIds.length + draft.newQuestions.length;
-    const decision = decide("send_email", run.level, { purpose: "questions", firstContact: !run.facts.lastSendPurpose });
+    const decision = decide("send_email", run.level, { purpose: "questions", firstContact: !run.facts.lastSendPurpose, fullAutonomy: policy.fullAutonomy });
     if (decision === "refuse") return { pause: "level_locked", events: [] };
     if (decision === "suggest") {
       return {
@@ -546,7 +546,7 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
         {
           type: "approval_requested",
           actor: "agent",
-          summary: auto ? `Drafted ${count} more questions for the client. Sending them on its own (full loop).` : `Drafted ${count} questions for the client. Waiting for your approval.`,
+          summary: auto ? `Drafted ${count} questions for the client. Sending them on its own.` : `Drafted ${count} questions for the client. Waiting for your approval.`,
           approvalId: approval.id,
         },
       ],
@@ -578,7 +578,7 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
         tone: policy.tone,
         signature: policy.signature,
       });
-      const decision = decide("send_email", run.level, { purpose: "nudge", firstContact: !run.facts.lastSendPurpose });
+      const decision = decide("send_email", run.level, { purpose: "nudge", firstContact: !run.facts.lastSendPurpose, fullAutonomy: policy.fullAutonomy });
       if (decision === "suggest" || decision === "refuse") {
         return {
           signal: "nudge_ready",
@@ -670,7 +670,8 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
     if (items.length === 0) {
       return { signal: "no_updates", events: [{ type: "client_activity", actor: "agent", summary: "No change could be quoted exactly, so none is proposed.", payload: { dropped } }] };
     }
-    const decision = decide("apply_updates", run.level);
+    const policy = resolvePolicy(await deps.store.getPolicy(run.userId, run.projectId));
+    const decision = decide("apply_updates", run.level, { fullAutonomy: policy.fullAutonomy });
     if (decision === "refuse") return { pause: "level_locked", events: [] };
     if (decision === "suggest") {
       return {
@@ -678,7 +679,6 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
         events: [{ type: "suggestion", actor: "agent", summary: `Would update ${items.length} item${items.length === 1 ? "" : "s"} in the brief from the client's answers.`, payload: { draft } }],
       };
     }
-    const policy = resolvePolicy(await deps.store.getPolicy(run.userId, run.projectId));
     const approval = newApproval(
       deps,
       run,
@@ -690,13 +690,16 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
     );
     return {
       signal: "updates_ready",
+      ...(decision === "auto" ? { autoApprovalId: approval.id } : {}),
       gate: true,
       approval,
       events: [
         {
           type: "approval_requested",
           actor: "agent",
-          summary: `Proposed ${items.length} brief update${items.length === 1 ? "" : "s"} from the client's answers. Waiting for your approval.`,
+          summary: decision === "auto"
+            ? `Applying ${items.length} brief update${items.length === 1 ? "" : "s"} from the client's answers on its own (full autonomy).`
+            : `Proposed ${items.length} brief update${items.length === 1 ? "" : "s"} from the client's answers. Waiting for your approval.`,
           approvalId: approval.id,
           sourceIds: [...new Set(items.map((i) => i.sourceId))],
           payload: { dropped },
@@ -741,16 +744,26 @@ const PHASES: Record<AgentPhase, (ctx: StepContext) => Promise<StepOutcome>> = {
       tone: policy.tone,
       signature: policy.signature,
     });
-    const decision = decide("send_email", run.level, { purpose: "signoff" });
+    const decision = decide("send_email", run.level, { purpose: "signoff", fullAutonomy: policy.fullAutonomy });
     if (decision === "refuse") return { pause: "level_locked", events };
     if (decision === "suggest") {
       return { pause: "observe_only", events: [...events, { type: "suggestion", actor: "agent", summary: "Would ask the client to sign off the brief.", payload: { draft } }] };
     }
     const approval = newApproval(deps, run, "send_email", draft, "Ask the client to sign off the brief", draft.recipient ? `To ${draft.recipient}.` : "Add the client's email address, then approve.", policy.approvalTtlHours);
+    const auto = decision === "auto";
     return {
       signal: "clean",
       approval,
-      events: [...events, { type: "approval_requested", actor: "agent", summary: "Drafted the sign-off request. Waiting for your approval.", approvalId: approval.id }],
+      ...(auto ? { autoApprovalId: approval.id } : {}),
+      events: [
+        ...events,
+        {
+          type: "approval_requested",
+          actor: "agent",
+          summary: auto ? "Drafted the sign-off request. Sending it on its own (full autonomy)." : "Drafted the sign-off request. Waiting for your approval.",
+          approvalId: approval.id,
+        },
+      ],
     };
   },
 
@@ -884,7 +897,9 @@ export async function decideApproval(
     const final = await deps.store.transitionApproval(decided.id, "approved", { result: applied.result });
     const saved = await advance(deps, run, "updates_approved");
     await appendEvents(deps, saved ?? run, [
-      { type: "approval_decided", actor: "user", summary: `You approved: ${approval.title}.`, approvalId: approval.id, payload: { decision: "approve" } },
+      input.auto
+        ? { type: "approval_decided", actor: "agent", summary: `Went ahead on its own: ${approval.title}.`, approvalId: approval.id, payload: { decision: "approve", auto: true } }
+        : { type: "approval_decided", actor: "user", summary: `You approved: ${approval.title}.`, approvalId: approval.id, payload: { decision: "approve" } },
       applied.event,
     ]);
     return { approval: final ?? decided, run: saved };
