@@ -99,6 +99,17 @@ describe("policy", () => {
     }
   });
 
+  it("goes ahead with everything when full autonomy is on, except at L0", () => {
+    const on = { fullAutonomy: true };
+    expect(decide("send_email", "L3", { purpose: "questions", firstContact: true, ...on })).toBe("auto");
+    expect(decide("send_email", "L3", { purpose: "signoff", ...on })).toBe("auto");
+    expect(decide("apply_updates", "L3", on)).toBe("auto");
+    expect(decide("send_email", "L2", { purpose: "signoff", ...on })).toBe("auto");
+    expect(decide("apply_updates", "L1", on)).toBe("auto");
+    expect(decide("apply_updates", "L0", on)).toBe("suggest");
+    expect(decide("apply_updates", "L3", { fullAutonomy: false })).toBe("approval");
+  });
+
   it("keeps a stored level and fills in defaults", () => {
     const stored: AgentPolicy = { ...DEFAULT_POLICY, level: "L3", userId: "u", projectId: "p", updatedAt: "" };
     expect(resolvePolicy(stored).level).toBe("L3");
