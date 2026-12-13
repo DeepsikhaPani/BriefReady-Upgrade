@@ -21,7 +21,10 @@ enum class ProjectStatus {
 enum class RequirementStatus {
     @SerialName("confirmed") CONFIRMED,
     @SerialName("unclear") UNCLEAR,
-    @SerialName("missing") MISSING,
+    @SerialName("missing") MISSING;
+
+    /** The value the server expects. */
+    val wire: String get() = name.lowercase()
 }
 
 @Serializable

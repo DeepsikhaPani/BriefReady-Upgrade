@@ -35,7 +35,7 @@ object ClientActivity {
             "${plural(sync.answersConflicting, "answer")} from the client ${if (sync.answersConflicting == 1) "differs" else "differ"} from yours. Pick which to keep in Questions."
         } else null
 
-    fun plural(n: Int, word: String): String = if (n == 1) "1 $word" else "$n ${word}s"
+    fun plural(n: Int, word: String, many: String = "${word}s"): String = if (n == 1) "1 $word" else "$n $many"
 
     private fun joinWithAnd(parts: List<String>): String = when (parts.size) {
         1 -> parts[0]
